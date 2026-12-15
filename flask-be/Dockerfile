@@ -20,4 +20,4 @@ EXPOSE 3100
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s \
     CMD ["python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ['PORT'] + '/health', timeout=2).close()"]
 
-CMD ["gunicorn", "--timeout", "60", "app:app"]
+CMD ["gunicorn", "--no-control-socket", "--timeout", "60", "app:app"]
