@@ -1,0 +1,49 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { handleFocusApi } from "@/lib/focus-api.server";
+
+function proxy(path: string, options: RequestInit) {
+  const url = new URL(path, "https://focus.example");
+  return handleFocusApi(new Request(url, options), url);
+}
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+describe("Focus workspace API", () => {
+  it("forwards the JSON response format and bearer token to Flask", async () => {
+    vi.stubEnv("FOCUS_BACKEND_URL", "https://flask.example");
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({ id: 42 }));
+    vi.stubGlobal("fetch", fetch);
+
+    const response = await proxy("/api/generate-notes", {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        Cookie: "focus_session=test-token",
+        Origin: "https://focus.example",
+      },
+      body: JSON.stringify({ query: "Energy is conserved." }),
+    });
+
+    expect(String(fetch.mock.calls[0]?.[0])).toBe("https://flask.example/generate-notes");
+    const headers = new Headers(fetch.mock.calls[0]?.[1]?.headers);
+    expect(headers.get("Accept")).toBe("application/json");
+    expect(headers.get("Authorization")).toBe("Bearer test-token");
+    expect(await response.json()).toEqual({ id: 42 });
+  });
+
+  it("sets an HttpOnly session cookie and keeps the JWT out of the JSON response", async () => {
+    vi.stubEnv("FOCUS_BACKEND_URL", "https://flask.example");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ token: "server-token" })));
+
+    const response = await proxy("/api/signin", { method: "POST" });
+
+    expect(response.headers.get("Set-Cookie")).toMatch(
+      /focus_session=server-token; Path=\/api; HttpOnly; SameSite=Lax; Max-Age=86400; Secure/,
+    );
+    expect(await response.json()).toEqual({ ok: true });
+  });
+});

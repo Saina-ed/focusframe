@@ -1,0 +1,7 @@
+Flask
+psycopg[binary]
+bcrypt
+PyJWT
+python-dotenv
+gunicorn
+groq
