@@ -7,6 +7,9 @@ export type Note = {
   color: string;
   question: string;
 };
+export type RecallFeedback = { correct: string[]; missed: string[]; misconceptions: string[] };
+export type RecallSummary = { score: number; createdAt: string };
+export type RecallResult = RecallSummary & { id: string; feedback: RecallFeedback };
 export type Document = {
   id: string;
   title: string;
@@ -17,7 +20,10 @@ export type Document = {
   opened: string;
   layout: Layout;
   confidence: Record<string, string>;
+  recall?: Record<string, RecallSummary>;
+  guestRecallAttempts?: (RecallResult & { noteId: string; answer: string })[];
 };
+export const recallAnswerLimit = 4000;
 export const layouts: Layout[] = ["Key ideas", "Step by step", "Question & answer", "Mind map"];
 export const biologyNotes: Note[] = [
   [
@@ -199,4 +205,21 @@ export function evaluateAnswer(answer: string, model: string) {
   );
   const matches = keywords.filter((w) => answer.toLowerCase().includes(w));
   return { good: matches.length >= Math.max(1, Math.ceil(keywords.length * 0.35)), matches };
+}
+
+export function estimateRecall(answer: string, note: Note) {
+  const feedback: RecallFeedback = { correct: [], missed: [], misconceptions: [] };
+  const points = note.text
+    .split(/\n+|(?<=[.!?])\s+/)
+    .map((point) => point.trim())
+    .filter(Boolean);
+  for (const point of points) {
+    const covered =
+      answer.toLowerCase().includes(point.toLowerCase()) || evaluateAnswer(answer, point).good;
+    (covered ? feedback.correct : feedback.missed).push(point);
+  }
+  return {
+    feedback,
+    score: points.length ? Math.round((100 * feedback.correct.length) / points.length) : 0,
+  };
 }

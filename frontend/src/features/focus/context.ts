@@ -1,5 +1,5 @@
 import { createContext } from "react";
-import type { Document } from "./model";
+import type { Document, Note, RecallResult } from "./model";
 import type { Account, DocumentChange, Lesson, StudySession } from "./api";
 
 export type FocusState = {
@@ -18,6 +18,12 @@ export type FocusStore = FocusState & {
   signOut: () => Promise<void>;
   createDocument: (lesson: Lesson) => Promise<Document>;
   editDocument: (doc: Document, change: DocumentChange) => Promise<void>;
+  checkRecall: (
+    doc: Document,
+    note: Note,
+    answer: string,
+    attemptId: string,
+  ) => Promise<RecallResult>;
   removeDocument: (doc: Document) => Promise<void>;
   startSession: (docId: string, action: string) => Promise<number | null>;
   endSession: (id: number) => Promise<void>;

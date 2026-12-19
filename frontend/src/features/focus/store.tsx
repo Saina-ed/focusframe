@@ -7,7 +7,15 @@ import {
   type Lesson,
   type StudySession,
 } from "./api";
-import { generateNotes, makeDocument, sampleDocuments, type Document } from "./model";
+import {
+  estimateRecall,
+  generateNotes,
+  makeDocument,
+  sampleDocuments,
+  type Document,
+  type Note,
+  type RecallResult,
+} from "./model";
 import { FocusContext, type FocusState } from "./context";
 
 const initial: FocusState = {
@@ -23,6 +31,13 @@ function setDocument(documents: Document[], doc: Document) {
   return documents.some((item) => item.id === doc.id)
     ? documents.map((item) => (item.id === doc.id ? doc : item))
     : [doc, ...documents];
+}
+
+function recordRecall(doc: Document, noteId: string, result: RecallResult) {
+  const previous = doc.recall?.[noteId];
+  if (previous && Date.parse(previous.createdAt) > Date.parse(result.createdAt)) return doc;
+  const { score, createdAt } = result;
+  return { ...doc, recall: { ...doc.recall, [noteId]: { score, createdAt } } };
 }
 
 export function FocusProvider({ children }: { children: ReactNode }) {
@@ -192,6 +207,45 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     }));
   }
 
+  async function checkRecall(doc: Document, note: Note, answer: string, attemptId: string) {
+    if (accountId !== undefined) {
+      let result: RecallResult | undefined;
+      setSyncError("");
+      await sync(
+        () => focusApi.recallFeedback(doc.id, note.id, answer, attemptId),
+        (graded) => {
+          result = graded;
+          setDocuments((docs) =>
+            docs.map((item) => (item.id === doc.id ? recordRecall(item, note.id, graded) : item)),
+          );
+        },
+      );
+      if (!result) throw new Error("Your account changed. Please reopen your workspace.");
+      return result;
+    }
+
+    const result = {
+      ...estimateRecall(answer, note),
+      id: attemptId,
+      createdAt: new Date().toISOString(),
+    };
+    setGuest((state) => ({
+      ...state,
+      documents: state.documents.map((item) =>
+        item.id === doc.id && !item.guestRecallAttempts?.some(({ id }) => id === attemptId)
+          ? {
+              ...recordRecall(item, note.id, result),
+              guestRecallAttempts: [
+                ...(item.guestRecallAttempts ?? []),
+                { ...result, noteId: note.id, answer },
+              ],
+            }
+          : item,
+      ),
+    }));
+    return result;
+  }
+
   async function removeDocument(doc: Document) {
     if (accountId !== undefined) {
       return sync(
@@ -258,6 +312,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
         signOut,
         createDocument,
         editDocument,
+        checkRecall,
         removeDocument,
         startSession,
         endSession,

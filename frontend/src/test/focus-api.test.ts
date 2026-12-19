@@ -46,4 +46,21 @@ describe("Focus workspace API", () => {
     );
     expect(await response.json()).toEqual({ ok: true });
   });
+
+  it("forwards authenticated recall attempts on the document route", async () => {
+    vi.stubEnv("FOCUS_BACKEND_URL", "https://flask.example");
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({ score: 50 }));
+    vi.stubGlobal("fetch", fetch);
+    const body = JSON.stringify({ note_id: "note-0", answer: "Energy is conserved." });
+    const response = await proxy("/api/notes/42/recall-feedback", {
+      method: "POST",
+      headers: { Cookie: "focus_session=test-token", "Content-Type": "application/json" },
+      body,
+    });
+    const [url, upstream] = fetch.mock.calls[0]!;
+    expect(String(url)).toBe("https://flask.example/notes/42/recall-feedback");
+    expect(new Headers(upstream?.headers).get("Authorization")).toBe("Bearer test-token");
+    expect(new TextDecoder().decode(upstream?.body as ArrayBuffer)).toBe(body);
+    expect(await response.json()).toEqual({ score: 50 });
+  });
 });

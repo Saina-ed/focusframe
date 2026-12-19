@@ -1,4 +1,4 @@
-import type { Document, Layout } from "./model";
+import type { Document, Layout, RecallResult, RecallSummary } from "./model";
 
 export type Account = { id: number; name: string; email: string };
 export type StudySession = {
@@ -13,7 +13,7 @@ export type DocumentChange = {
   title?: string;
   layout?: Layout;
   viewed?: string;
-  confidence?: Record<string, "know" | "review">;
+  confidence?: Record<string, "know" | "partly" | "review">;
 };
 export type Lesson = {
   title: string;
@@ -24,6 +24,7 @@ export type Lesson = {
   density: string;
 };
 export type Question = { question: string; options: string[]; correct_answer: string };
+export type QuestionDifficulty = "Easier" | "Mixed" | "Harder";
 
 type ApiDocument = {
   id: number;
@@ -37,6 +38,7 @@ type ApiDocument = {
     layout?: Layout;
     views?: Record<string, number>;
     confidence?: Record<string, string>;
+    recall?: Record<string, RecallSummary>;
   };
 };
 type ApiSession = {
@@ -100,6 +102,7 @@ function documentFromApi(row: ApiDocument): Document {
     layout: workspace.layout ?? "Key ideas",
     views: workspace.views ?? {},
     confidence: workspace.confidence ?? {},
+    recall: workspace.recall ?? {},
   };
 }
 
@@ -138,6 +141,11 @@ export const focusApi = {
       await request<ApiDocument>(`notes/${id}`, { method: "PATCH", json: change }),
     );
   },
+  recallFeedback: (id: string, noteId: string, answer: string, attemptId: string) =>
+    request<RecallResult>(`notes/${id}/recall-feedback`, {
+      method: "POST",
+      json: { note_id: noteId, answer, attempt_id: attemptId },
+    }),
   remove: (id: string) => request(`notes/${id}`, { method: "DELETE" }),
   async sessions() {
     return (await request<ApiSession[]>("sessions")).map(sessionFromApi);
@@ -157,6 +165,9 @@ export const focusApi = {
     });
     return sessionFromApi(row);
   },
-  questions: (context: string) =>
-    request<Question[]>("generate-questions", { method: "POST", json: { context } }),
+  questions: (context: string, count: number, difficulty: QuestionDifficulty) =>
+    request<Question[]>("generate-questions", {
+      method: "POST",
+      json: { context, count, difficulty },
+    }),
 };

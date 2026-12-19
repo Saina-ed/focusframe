@@ -1,7 +1,7 @@
 const cookieName = "focus_session";
 const routes: Record<string, RegExp> = {
   GET: /^(health|profile|notes(?:\/\d+)?|sessions)$/,
-  POST: /^(signin|signup|signout|generate-notes|generate-questions|notes\/\d+\/sessions|sessions\/\d+\/end)$/,
+  POST: /^(signin|signup|signout|generate-notes|generate-questions|notes\/\d+\/(?:sessions|recall-feedback)|sessions\/\d+\/end)$/,
   PATCH: /^notes\/\d+(?:\/progress)?$/,
   DELETE: /^notes\/\d+$/,
 };

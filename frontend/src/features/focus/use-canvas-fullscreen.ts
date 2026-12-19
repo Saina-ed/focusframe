@@ -16,7 +16,11 @@ export function useCanvasFullscreen() {
   useEffect(() => {
     if (!expanded) return;
     const exit = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !target.current?.querySelector("dialog[open]")) {
+      // Escape closes an open dialog first; only exit fullscreen when none is open.
+      const dialogOpen = document.querySelector(
+        'dialog[open], [role="dialog"], [role="alertdialog"]',
+      );
+      if (event.key === "Escape" && !dialogOpen) {
         setExpanded(false);
       }
     };
