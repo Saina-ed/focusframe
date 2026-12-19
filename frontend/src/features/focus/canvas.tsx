@@ -107,16 +107,18 @@ function CanvasStudy({ doc, initialMode }: { doc: Document; initialMode?: string
     if (!note) return;
     setDwell(note.id);
     timer.current = setTimeout(() => {
+      timer.current = null;
       setFocus(note.id);
       setDwell(null);
       viewed(index);
     }, 1000);
   }
-  function leave() {
+  const leave = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
     setDwell(null);
     setFocus(null);
-  }
+  }, []);
   useEffect(() => {
     if (!swipe || mode !== "notes") return;
     const key = (e: KeyboardEvent) => {
@@ -164,14 +166,17 @@ function CanvasStudy({ doc, initialMode }: { doc: Document; initialMode?: string
     // eslint-disable-next-line react-hooks/exhaustive-deps -- current is the initial scroll position
   }, [swipe, doc.notes.length, viewed, mode]);
   const gaze = useEyeTracking((id) => {
+    if (mode !== "notes" || swipe || !tracking) return;
     if (id === gazeTarget.current) return;
     gazeTarget.current = id;
-    if (!id) {
-      leave();
-      return;
-    }
-    if (!swipe) enter(doc.notes.findIndex((note) => note.id === id));
+    leave();
+    if (id) enter(doc.notes.findIndex((note) => note.id === id));
   });
+  const { status: gazeStatus, stop: stopEyeTracking } = gaze;
+  useEffect(() => {
+    gazeTarget.current = null;
+    leave();
+  }, [mode, swipe, tracking, gazeStatus, leave]);
   const studyPaused = gaze.cue === "paused" || gaze.cue === "recap";
   useEffect(() => {
     const id = lastReadNote.current;
@@ -181,7 +186,6 @@ function CanvasStudy({ doc, initialMode }: { doc: Document; initialMode?: string
       ?.scrollIntoView({ block: "nearest" });
   }, [gaze.cue]);
 
-  const { status: gazeStatus, stop: stopEyeTracking } = gaze;
   useEffect(() => {
     if (!tracking && gazeStatus !== "idle") stopEyeTracking();
   }, [tracking, gazeStatus, stopEyeTracking]);
@@ -281,7 +285,8 @@ function CanvasStudy({ doc, initialMode }: { doc: Document; initialMode?: string
 
   function renderNote(note: Note, index: number, isSwipe = false) {
     const isQA = doc.layout === "Question & answer";
-    const open = isSwipe || Boolean(expanded[note.id]);
+    const gazeControlsCard = gazeStatus === "tracking" && !isQA;
+    const open = isSwipe || (gazeControlsCard ? focus === note.id : Boolean(expanded[note.id]));
     const visible = !isQA || revealed[note.id];
     return (
       <article
@@ -294,12 +299,21 @@ function CanvasStudy({ doc, initialMode }: { doc: Document; initialMode?: string
         className={`note-card ${note.color} ${open ? "" : "collapsed"} ${focus === note.id ? "focused" : ""} ${gaze.cue === "highlight" && note.id === interruptedNote.id ? "gaze-highlight" : ""}`}
         onMouseEnter={isSwipe || gaze.status === "tracking" ? undefined : () => enter(index)}
         onMouseLeave={isSwipe || gaze.status === "tracking" ? undefined : leave}
-        onFocus={isSwipe ? undefined : () => enter(index)}
-        onBlur={isSwipe ? undefined : leave}
+        onFocus={isSwipe || gaze.status === "tracking" ? undefined : () => enter(index)}
+        onBlur={isSwipe || gaze.status === "tracking" ? undefined : leave}
         onClick={
           isSwipe
             ? undefined
             : () => {
+                if (gazeControlsCard) {
+                  if (gazeTarget.current !== note.id) return;
+                  leave();
+                  if (!open) {
+                    setFocus(note.id);
+                    viewed(index);
+                  }
+                  return;
+                }
                 setExpanded((state) => ({ ...state, [note.id]: !state[note.id] }));
                 if (dwell || focus !== note.id) {
                   leave();
