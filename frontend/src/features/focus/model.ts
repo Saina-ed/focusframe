@@ -24,7 +24,7 @@ export type Document = {
   guestRecallAttempts?: (RecallResult & { noteId: string; answer: string })[];
 };
 export const recallAnswerLimit = 4000;
-export const layouts: Layout[] = ["Key ideas", "Step by step", "Question & answer", "Mind map"];
+export const layouts: Layout[] = ["Key ideas", "Step by step", "Question & answer"];
 export const biologyNotes: Note[] = [
   [
     "What is photosynthesis?",
