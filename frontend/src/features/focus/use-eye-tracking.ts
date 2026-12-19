@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { EyeTrax } from "eyetrax";
-import { faceCues, gazeKind, type FaceCues } from "./gaze-observation";
+import { faceCues, gazeKind, gazeReadingTarget, type FaceCues } from "./gaze-observation";
 import { GazeRules, gazeTiming, type GazeCue } from "./gaze-rules";
 import { GazeSmoother, GazeTarget } from "./gaze-stability";
 
@@ -156,6 +156,7 @@ export function useEyeTracking(onTarget: (id: string | null) => void) {
         stop();
         return;
       }
+      let settledNote: HTMLElement | null = null;
       active.startTracking({
         onPrediction(gaze) {
           if (!calibrated.current) return;
@@ -184,7 +185,7 @@ export function useEyeTracking(onTarget: (id: string | null) => void) {
           } else if (pointer.current && !pointer.current.hidden) {
             pointer.current.hidden = true;
           }
-          const reading = element?.closest<HTMLElement>("[data-gaze-reading]");
+          const reading = gazeReadingTarget(element, prediction, settledNote);
           const noteId = reading?.dataset["gazeNote"] || null;
           const before = rules.current.cue;
           const observation = frame.current;
@@ -215,9 +216,10 @@ export function useEyeTracking(onTarget: (id: string | null) => void) {
             if (after !== before) setCue(after);
           }
           if (!position) target.current.reset();
-          onTargetRef.current(
-            prediction ? target.current.update(noteId, now) : target.current.hold(),
-          );
+          const settledId = prediction ? target.current.update(noteId, now) : target.current.hold();
+          if (settledId === null) settledNote = null;
+          else if (settledId === noteId) settledNote = reading;
+          onTargetRef.current(settledId);
         },
         onError() {
           stop("The camera stopped. Start eye tracking to try again.");

@@ -1,8 +1,25 @@
 import type { NormalizedLandmark } from "@mediapipe/tasks-vision";
 import type { GazeKind } from "./gaze-rules";
+import type { GazePoint } from "./gaze-stability";
 
 export type FaceCues = { yaw: number; pitch: number; leftEye: number; rightEye: number };
 type Vector = [number, number, number];
+const noteEdgeTolerancePx = 28;
+
+export function gazeReadingTarget(
+  element: Element | null,
+  point: GazePoint | null,
+  lastNote: HTMLElement | null,
+) {
+  const direct = element?.closest<HTMLElement>("[data-gaze-reading]");
+  if (direct || !element || !point || !lastNote?.isConnected) return direct ?? null;
+
+  const { left, right, top, bottom } = lastNote.getBoundingClientRect();
+  if (right <= left || bottom <= top) return null;
+  const dx = Math.max(left - point.x, 0, point.x - right);
+  const dy = Math.max(top - point.y, 0, point.y - bottom);
+  return Math.hypot(dx, dy) <= noteEdgeTolerancePx ? lastNote : null;
+}
 
 export function faceCues(landmarks: NormalizedLandmark[], aspect: number): FaceCues | undefined {
   const [left, right, top, leftInner, leftUpper, leftLower, rightInner, rightUpper, rightLower] = [

@@ -566,7 +566,8 @@ function CanvasStudy({ doc, initialMode }: { doc: Document; initialMode?: string
                   </span>
                 </div>
                 <div
-                  className={`${doc.layout === "Step by step" ? "steps-layout" : doc.layout === "Mind map" ? "mindmap-layout" : "note-grid"} ${focus ? "has-focus" : ""} ${gaze.cue === "nudge" ? "gaze-reading-layout" : ""}`}
+                  data-gaze-tracking={gazeStatus === "tracking" || undefined}
+                  className={`canvas-note-layout ${doc.layout === "Step by step" ? "steps-layout" : doc.layout === "Mind map" ? "mindmap-layout" : "note-grid"} ${focus ? "has-focus" : ""} ${gaze.cue === "nudge" ? "gaze-reading-layout" : ""}`}
                 >
                   {doc.layout === "Mind map" && (
                     <div className="mindmap-center">

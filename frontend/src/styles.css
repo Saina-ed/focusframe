@@ -1121,7 +1121,7 @@
 }
 .note-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 21px;
 }
 .note-card {
@@ -2272,16 +2272,34 @@ body:has(.app-shell[data-canvas-expanded]) {
 
 /* Canvas: collapsed sticky notes, layout buttons, reels swipe view */
 .note-card.collapsed {
-  min-height: 0;
-  padding-top: 18px;
-  padding-bottom: 18px;
+  min-height: 7rem;
+  padding-block: 1.25rem;
 }
 .note-card.collapsed h3 {
   margin-bottom: 0;
   padding-right: 22px;
 }
 .note-card.collapsed .note-number {
-  top: 19px;
+  top: 21px;
+}
+.canvas-note-layout .note-card h3 {
+  font-size: clamp(1.125rem, 1.4vw, 1.375rem);
+}
+.canvas-note-layout .note-card > p {
+  font-size: clamp(0.95rem, 1.2vw, 1.0625rem);
+  white-space: pre-line;
+}
+.canvas-note-layout[data-gaze-tracking] .note-card {
+  /* Keep neighboring gaze targets in place when a note opens or closes. */
+  block-size: clamp(13rem, 30vh, 17rem);
+  min-height: 0;
+  padding-block: 1.25rem;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  transform: none;
+}
+.note-grid[data-gaze-tracking].has-focus .note-card:not(.focused) {
+  transform: none;
 }
 .layout-buttons {
   flex-wrap: wrap;
