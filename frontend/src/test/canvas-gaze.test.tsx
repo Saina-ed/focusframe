@@ -27,7 +27,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("opens a note after a full gaze dwell and collapses it when gaze shifts or leaves", async () => {
+it("counts down to collapse, cancels on return, and switches open notes on dwell", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 401 })));
   const router = createRouter({
     history: createMemoryHistory(),
@@ -61,14 +61,33 @@ it("opens a note after a full gaze dwell and collapses it when gaze shifts or le
   expect(within(secondCard).getByText(second.text)).toBeVisible();
 
   act(() => gazeAt(first.id));
-  expect(secondCard).toHaveAttribute("aria-expanded", "false");
-  expect(within(secondCard).queryByText(second.text)).not.toBeInTheDocument();
+  expect(secondCard).toHaveAttribute("aria-expanded", "true");
+  expect(within(secondCard).getByRole("timer")).toHaveTextContent("5s");
   act(() => vi.advanceTimersByTime(1000));
   expect(firstCard).toHaveAttribute("aria-expanded", "true");
   expect(secondCard).toHaveAttribute("aria-expanded", "false");
+  expect(within(secondCard).queryByText(second.text)).not.toBeInTheDocument();
+  expect(screen.queryByRole("timer")).not.toBeInTheDocument();
 
   act(() => gazeAt(null));
+  expect(within(firstCard).getByRole("timer")).toHaveTextContent("5s");
+  for (const remaining of [4, 3, 2, 1]) {
+    act(() => vi.advanceTimersByTime(1_000));
+    expect(within(firstCard).getByRole("timer")).toHaveTextContent(`${remaining}s`);
+  }
+  act(() => gazeAt(first.id));
+  expect(screen.queryByRole("timer")).not.toBeInTheDocument();
+  act(() => vi.advanceTimersByTime(1_500));
+  expect(firstCard).toHaveAttribute("aria-expanded", "true");
+
+  act(() => gazeAt(null));
+  expect(within(firstCard).getByRole("timer")).toHaveTextContent("5s");
+  act(() => vi.advanceTimersByTime(4_999));
+  expect(firstCard).toHaveAttribute("aria-expanded", "true");
+  expect(within(firstCard).getByRole("timer")).toHaveTextContent("1s");
+  act(() => vi.advanceTimersByTime(1));
   expect(firstCard).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByRole("timer")).not.toBeInTheDocument();
   expect(within(firstCard).getByRole("heading", { name: first.title })).toBeVisible();
 
   act(() => gazeAt(second.id));

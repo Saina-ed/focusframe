@@ -1180,6 +1180,18 @@
   font-size: 10px;
   opacity: 0.45;
 }
+.note-collapse-countdown {
+  position: absolute;
+  inset-block-start: 1rem;
+  inset-inline-end: 1rem;
+  padding: 0.125rem 0.45rem;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--foreground) 12%, transparent);
+  font-size: 0.75rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
 .note-card-footer {
   display: flex;
   justify-content: space-between;
@@ -2297,6 +2309,9 @@ body:has(.app-shell[data-canvas-expanded]) {
   overflow-y: auto;
   scrollbar-gutter: stable;
   transform: none;
+}
+.canvas-note-layout[data-gaze-tracking] .note-card h3 {
+  padding-inline-end: 2.25rem;
 }
 .note-grid[data-gaze-tracking].has-focus .note-card:not(.focused) {
   transform: none;

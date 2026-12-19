@@ -26,6 +26,8 @@ import { RevisionStudy } from "./revision-study";
 import { Diagram } from "./note-diagram";
 import { layouts, type Document, type Note, type Layout } from "./model";
 
+const gazeCollapseDelayMs = 5_000;
+
 export function Canvas({
   documentId,
   initialMode,
@@ -56,6 +58,8 @@ function CanvasStudy({ doc, initialMode }: { doc: Document; initialMode?: string
     useFocus();
   const [mode, setMode] = useState(initialMode === "revision" ? "revision" : "notes");
   const [focus, setFocus] = useState<string | null>(null);
+  const [gazeTargetId, setGazeTargetId] = useState<string | null>(null);
+  const [collapseSeconds, setCollapseSeconds] = useState(0);
   const [dwell, setDwell] = useState<string | null>(null);
   const [last, setLast] = useState(0);
   const [swipe, setSwipe] = useState(false);
@@ -100,9 +104,14 @@ function CanvasStudy({ doc, initialMode }: { doc: Document; initialMode?: string
     },
     [doc, editDocument, selectNote],
   );
+  const cancelDwell = useCallback(() => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    setDwell(null);
+  }, []);
   function enter(index: number) {
     if (!tracking) return;
-    if (timer.current) clearTimeout(timer.current);
+    cancelDwell();
     const note = doc.notes[index];
     if (!note) return;
     setDwell(note.id);
@@ -114,11 +123,9 @@ function CanvasStudy({ doc, initialMode }: { doc: Document; initialMode?: string
     }, 1000);
   }
   const leave = useCallback(() => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
-    setDwell(null);
+    cancelDwell();
     setFocus(null);
-  }, []);
+  }, [cancelDwell]);
   useEffect(() => {
     if (!swipe || mode !== "notes") return;
     const key = (e: KeyboardEvent) => {
@@ -169,14 +176,47 @@ function CanvasStudy({ doc, initialMode }: { doc: Document; initialMode?: string
     if (mode !== "notes" || swipe || !tracking) return;
     if (id === gazeTarget.current) return;
     gazeTarget.current = id;
-    leave();
-    if (id) enter(doc.notes.findIndex((note) => note.id === id));
+    setGazeTargetId(id);
+    const isQA = doc.layout === "Question & answer";
+    if (isQA) leave();
+    if (id && (isQA || id !== focus)) enter(doc.notes.findIndex((note) => note.id === id));
+    else cancelDwell();
   });
   const { status: gazeStatus, stop: stopEyeTracking } = gaze;
   useEffect(() => {
     gazeTarget.current = null;
+    setGazeTargetId(null);
     leave();
   }, [mode, swipe, tracking, gazeStatus, leave]);
+  const gazeControlsCards =
+    mode === "notes" &&
+    !swipe &&
+    tracking &&
+    gazeStatus === "tracking" &&
+    doc.layout !== "Question & answer";
+  const lookingAwayFromOpenNote = gazeControlsCards && focus !== null && gazeTargetId !== focus;
+  useEffect(() => {
+    if (!lookingAwayFromOpenNote) {
+      setCollapseSeconds(0);
+      return;
+    }
+    const deadline = performance.now() + gazeCollapseDelayMs;
+    let countdownTimer: ReturnType<typeof setTimeout> | undefined;
+    const tick = () => {
+      if (gazeTarget.current === focus) return;
+      const remainingMs = deadline - performance.now();
+      if (remainingMs <= 0) {
+        setFocus((current) => (current === focus ? null : current));
+        return;
+      }
+      const remainingSeconds = Math.ceil(remainingMs / 1_000);
+      setCollapseSeconds(remainingSeconds);
+      const nextTickMs = remainingMs - (remainingSeconds - 1) * 1_000;
+      countdownTimer = setTimeout(tick, Math.ceil(nextTickMs));
+    };
+    tick();
+    return () => clearTimeout(countdownTimer);
+  }, [focus, lookingAwayFromOpenNote]);
   const studyPaused = gaze.cue === "paused" || gaze.cue === "recap";
   useEffect(() => {
     const id = lastReadNote.current;
@@ -285,9 +325,9 @@ function CanvasStudy({ doc, initialMode }: { doc: Document; initialMode?: string
 
   function renderNote(note: Note, index: number, isSwipe = false) {
     const isQA = doc.layout === "Question & answer";
-    const gazeControlsCard = gazeStatus === "tracking" && !isQA;
-    const open = isSwipe || (gazeControlsCard ? focus === note.id : Boolean(expanded[note.id]));
+    const open = isSwipe || (gazeControlsCards ? focus === note.id : Boolean(expanded[note.id]));
     const visible = !isQA || revealed[note.id];
+    const showCountdown = lookingAwayFromOpenNote && focus === note.id && collapseSeconds > 0;
     return (
       <article
         key={note.id}
@@ -305,7 +345,7 @@ function CanvasStudy({ doc, initialMode }: { doc: Document; initialMode?: string
           isSwipe
             ? undefined
             : () => {
-                if (gazeControlsCard) {
+                if (gazeControlsCards) {
                   if (gazeTarget.current !== note.id) return;
                   leave();
                   if (!open) {
@@ -323,7 +363,17 @@ function CanvasStudy({ doc, initialMode }: { doc: Document; initialMode?: string
               }
         }
       >
-        <span className="note-number">{String(index + 1).padStart(2, "0")}</span>
+        {showCountdown ? (
+          <span
+            className="note-collapse-countdown"
+            role="timer"
+            aria-label="Time until note closes"
+          >
+            {collapseSeconds}s
+          </span>
+        ) : (
+          <span className="note-number">{String(index + 1).padStart(2, "0")}</span>
+        )}
         {dwell === note.id && (
           <svg className="dwell-ring" viewBox="0 0 24 24">
             <circle cx="12" cy="12" r="10" />
