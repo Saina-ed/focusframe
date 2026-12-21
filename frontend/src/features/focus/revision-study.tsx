@@ -6,13 +6,14 @@ import { Switch } from "@/components/ui/switch";
 import { focusApi, type QuestionDifficulty } from "./api";
 import type { GazeCue } from "./gaze-rules";
 import {
-  evaluateAnswer,
+  gradeRecall,
   recallAnswerLimit,
   type Document,
   type Note,
   type RecallResult,
 } from "./model";
 import { Diagram } from "./note-diagram";
+import { buildQuestions, type PracticeQuestion, type QuestionType } from "./practice";
 
 // Portal dialogs into the fullscreen canvas, or they render behind it.
 function fullscreenContainer() {
@@ -35,21 +36,13 @@ const statusLabel: Record<IdeaStatus | "now", string> = {
   got: "Got it",
   partly: "Partly",
   notyet: "Not yet",
-  new: "New",
+  new: "Unrated",
   now: "Now",
 };
 const priority: Record<IdeaStatus, number> = { notyet: 0, partly: 50, new: 100, got: 101 };
 type CheckRecall = (note: Note, answer: string, attemptId: string) => Promise<RecallResult>;
 
 type Difficulty = QuestionDifficulty;
-type QuestionType = "Short answer" | "Multiple choice" | "Mix";
-type PracticeQuestion = {
-  prompt: string;
-  ideas: number[];
-  answer: string;
-  options?: string[];
-  hint: string;
-};
 type PracticeSet = { id: string; title: string; questions: PracticeQuestion[]; hints: boolean };
 
 function listIdeas(numbers: number[]) {
@@ -60,48 +53,6 @@ function listIdeas(numbers: number[]) {
 function firstWords(text: string, count = 4) {
   const words = text.trim().split(/\s+/);
   return words.length > count ? `${words.slice(0, count).join(" ")}...` : text;
-}
-
-function shuffle<T>(items: T[], seed: number) {
-  const out = [...items];
-  let s = seed + 1;
-  for (let i = out.length - 1; i > 0; i--) {
-    s = (s * 9301 + 49297) % 233280;
-    const j = Math.floor((s / 233280) * (i + 1));
-    [out[i], out[j]] = [out[j]!, out[i]!];
-  }
-  return out;
-}
-
-function buildQuestions(
-  notes: Note[],
-  ideas: number[],
-  count: number,
-  difficulty: Difficulty,
-  type: QuestionType,
-): PracticeQuestion[] {
-  if (!ideas.length) return [];
-  return Array.from({ length: count }, (_, i) => {
-    const index = ideas[i % ideas.length]!;
-    const note = notes[index]!;
-    const harder = difficulty === "Harder" || (difficulty === "Mixed" && i % 2 === 1);
-    const prompt = harder
-      ? `Explain “${note.title}” in your own words, and say when it would matter.`
-      : note.question || `What do you remember about “${note.title}”?`;
-    const multiple = type === "Multiple choice" || (type === "Mix" && i % 2 === 1);
-    const others = [...new Set(notes.map((n) => n.text))].filter((text) => text !== note.text);
-    const options =
-      multiple && others.length >= 1
-        ? shuffle([note.text, ...shuffle(others, i).slice(0, 3)], index + i)
-        : undefined;
-    return {
-      prompt: multiple ? note.question || `Which best describes “${note.title}”?` : prompt,
-      ideas: [index + 1],
-      answer: note.text,
-      ...(options ? { options } : {}),
-      hint: firstWords(note.text),
-    };
-  });
 }
 
 export function RevisionStudy({
@@ -126,16 +77,12 @@ export function RevisionStudy({
   dismissCue: () => void;
 }) {
   const priorities = doc.notes.map((note) => {
+    const rating = statusFromConfidence[doc.confidence[note.id] ?? ""];
     const score = doc.recall?.[note.id]?.score;
-    const status: IdeaStatus =
-      score === undefined
-        ? (statusFromConfidence[doc.confidence[note.id] ?? ""] ?? "new")
-        : score === 0
-          ? "notyet"
-          : score === 100
-            ? "got"
-            : "partly";
-    return { status, rank: score === undefined || score === 100 ? priority[status] : score };
+    return {
+      status: rating ?? "new",
+      rank: rating ? priority[rating] : score === 100 ? priority.got : (score ?? priority.new),
+    };
   });
   const statuses = priorities.map(({ status }) => status);
   const order = doc.notes
@@ -199,7 +146,7 @@ export function RevisionStudy({
           <span className="revision-eyebrow muted">Key ideas</span>
           <p>
             {counts.got} got it · {counts.partly} partly · {counts.notyet} not yet · {counts.new}{" "}
-            new
+            unrated
           </p>
         </div>
         <ol className="idea-list">
@@ -408,38 +355,34 @@ function IdeaRecall({
             <p>{note.text}</p>
             {doc.id === "sample-0" && <Diagram index={index} />}
           </div>
-          {result ? (
-            <div className="revision-actions">
-              <Button size="lg" onClick={() => next()}>
-                {doc.notes.length === 1 ? "Try again" : "Next idea"}
-              </Button>
-            </div>
-          ) : (
-            <>
-              <h3 className="rating-title">How well did you know it?</h3>
-              <div className="rating-row">
-                <button type="button" className="rating got" onClick={() => next("got")}>
-                  <strong>Got it</strong>
-                  <span>Seen less often</span>
-                </button>
-                <button type="button" className="rating partly" onClick={() => next("partly")}>
-                  <strong>Partly</strong>
-                  <span>Comes back soon</span>
-                </button>
-                <button type="button" className="rating notyet" onClick={() => next("notyet")}>
-                  <strong>Not yet</strong>
-                  <span>Comes back first</span>
-                </button>
-              </div>
-            </>
-          )}
+          <h3 className="rating-title">How well did you know it?</h3>
+          <div className="rating-row">
+            <button type="button" className="rating got" onClick={() => next("got")}>
+              <strong>Got it</strong>
+              <span>Seen less often</span>
+            </button>
+            <button type="button" className="rating partly" onClick={() => next("partly")}>
+              <strong>Partly</strong>
+              <span>Comes back soon</span>
+            </button>
+            <button type="button" className="rating notyet" onClick={() => next("notyet")}>
+              <strong>Not yet</strong>
+              <span>Comes back first</span>
+            </button>
+          </div>
         </>
       )}
     </div>
   );
 }
 
-function RecallFeedback({ result, signedIn }: { result: RecallResult; signedIn: boolean }) {
+function RecallFeedback({
+  result,
+  signedIn,
+}: {
+  result: Pick<RecallResult, "score" | "feedback">;
+  signedIn: boolean;
+}) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
   const { correct, missed, misconceptions } = result.feedback;
@@ -500,17 +443,29 @@ async function createSet(
   if (signedIn && options.type === "Multiple choice") {
     try {
       const context = options.ideas
-        .map((i) => `${notes[i]!.title}\n${notes[i]!.text}`)
+        .map((i) => `Idea ${i + 1} — ${notes[i]!.title}\n${notes[i]!.text}`)
         .join("\n\n");
-      const generated = await focusApi.questions(context, options.count, options.difficulty);
-      if (generated.length === options.count) {
+      const ideaSequence = Array.from(
+        { length: options.count },
+        (_, i) => options.ideas[i % options.ideas.length]! + 1,
+      );
+      const generated = await focusApi.questions(
+        context,
+        options.count,
+        options.difficulty,
+        ideaSequence,
+      );
+      if (
+        generated.length === options.count &&
+        generated.every((question, i) => question.idea === ideaSequence[i])
+      ) {
         return {
           id,
           title,
           hints: options.hints,
-          questions: generated.map((q) => ({
+          questions: generated.map((q, i) => ({
             prompt: q.question,
-            ideas: options.ideas.map((i) => i + 1),
+            ideas: [ideaSequence[i]!],
             answer: q.correct_answer,
             options: q.options,
             hint: firstWords(q.correct_answer, 3),
@@ -634,8 +589,8 @@ function Choice({
 
 const difficultyHelp: Record<Difficulty, string> = {
   Easier: "Easier questions check what the note says.",
-  Mixed: "Mixed has some recall and some application questions.",
-  Harder: "Harder questions ask you to apply and explain ideas.",
+  Mixed: "Mixed varies how much of the idea you need to recall.",
+  Harder: "Harder questions use fewer clues or ask you to apply an idea.",
 };
 
 function GenerateDialog({
@@ -656,7 +611,7 @@ function GenerateDialog({
   const needsWork = statuses
     .map((s, i) => (s === "notyet" || s === "partly" ? i : -1))
     .filter((i) => i >= 0);
-  const [which, setWhich] = useState<"needs" | "all" | "pick">(needsWork.length ? "needs" : "all");
+  const [which, setWhich] = useState<"needs" | "all" | "pick">("all");
   const [picked, setPicked] = useState<number[]>([]);
   const [count, setCount] = useState<number | "custom">(5);
   const [custom, setCustom] = useState(8);
@@ -755,7 +710,7 @@ function GenerateDialog({
         <div className="dialog-toggle">
           <div>
             <h4>Allow hints</h4>
-            <p className="dialog-help">A hint shows the first words of the note.</p>
+            <p className="dialog-help">A hint gives the start of the answer.</p>
           </div>
           <Switch checked={hints} onCheckedChange={setHints} aria-label="Allow hints" />
         </div>
@@ -791,7 +746,8 @@ function PracticeRun({ set, done }: { set: PracticeSet; done: () => void }) {
         <span className="revision-eyebrow">Practice · Finished</span>
         <h2 className="revision-title">Nice work.</h2>
         <p className="revision-prompt">
-          You got {score} of {set.questions.length} questions right or close.
+          You earned {Math.round((100 * score) / Math.max(1, set.questions.length))}% of the
+          available points.
         </p>
         <div className="revision-actions">
           <Button size="lg" onClick={done}>
@@ -802,9 +758,11 @@ function PracticeRun({ set, done }: { set: PracticeSet; done: () => void }) {
     );
   }
 
-  const correct = question.options
-    ? answer === question.answer
-    : evaluateAnswer(answer, question.answer).good;
+  const correctChoice = question.expected?.[0] ?? question.answer;
+  const assessment = question.options
+    ? null
+    : gradeRecall(answer, question.answer, question.expected);
+  const correct = answer === correctChoice;
   function next() {
     setIndex((i) => i + 1);
     setAnswer("");
@@ -836,7 +794,7 @@ function PracticeRun({ set, done }: { set: PracticeSet; done: () => void }) {
               type="button"
               key={option}
               disabled={checked}
-              className={`option ${answer === option ? "selected" : ""} ${checked && option === question.answer ? "right" : ""} ${checked && answer === option && option !== question.answer ? "wrong" : ""}`}
+              className={`option ${answer === option ? "selected" : ""} ${checked && option === correctChoice ? "right" : ""} ${checked && answer === option && option !== correctChoice ? "wrong" : ""}`}
               onClick={() => setAnswer(option)}
             >
               {option}
@@ -847,17 +805,24 @@ function PracticeRun({ set, done }: { set: PracticeSet; done: () => void }) {
         <textarea
           className="revision-answer"
           aria-label="Your answer"
-          placeholder="Explain it in your own words..."
+          placeholder="Write the missing part…"
           value={answer}
           readOnly={checked}
           onChange={(e) => setAnswer(e.target.value)}
         />
       )}
       {checked && (
-        <div className={`note-box ${correct ? "" : "warn"}`}>
-          <span className="revision-eyebrow">{correct ? "Nicely done" : "From your notes"}</span>
-          <p>{question.answer}</p>
-        </div>
+        <>
+          {assessment && <RecallFeedback result={assessment} signedIn={false} />}
+          <div
+            className={`note-box ${(assessment?.score ?? (correct ? 100 : 0)) === 100 ? "" : "warn"}`}
+          >
+            <span className="revision-eyebrow">
+              {question.options && correct ? "Correct choice" : "Answer from your notes"}
+            </span>
+            <p>{question.answer}</p>
+          </div>
+        </>
       )}
       <div className="revision-actions">
         {checked ? (
@@ -871,7 +836,9 @@ function PracticeRun({ set, done }: { set: PracticeSet; done: () => void }) {
               disabled={!answer.trim()}
               onClick={() => {
                 setChecked(true);
-                if (correct) setScore((s) => s + 1);
+                setScore(
+                  (points) => points + (assessment ? assessment.score / 100 : Number(correct)),
+                );
               }}
             >
               Check my answer

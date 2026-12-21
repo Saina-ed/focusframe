@@ -14,6 +14,7 @@ class RevisionRoutesTest(unittest.TestCase):
         env = patch.dict(os.environ, {"JWT_SECRET": "test-secret-for-local-tests-only-123"})
         env.start()
         self.addCleanup(env.stop)
+        self.enterContext(patch("app.session_is_current", return_value=True))
         self.client = app.test_client()
         self.headers = {
             "Accept": "application/json",
@@ -73,6 +74,37 @@ class RevisionRoutesTest(unittest.TestCase):
                     )
                     self.assertEqual(response.status_code, 400)
             generate.assert_not_called()
+
+    def test_questions_follow_the_requested_idea_order(self):
+        first = {"question": "What stores energy?", "options": ["a", "b", "c", "d"], "correct_answer": "a", "idea": 1}
+        second = {**first, "question": "How is energy transferred?", "idea": 2}
+        with patch("app.generate_content") as generate:
+            def model_output(questions):
+                return SimpleNamespace(choices=[SimpleNamespace(
+                    message=SimpleNamespace(content=json.dumps(questions))
+                )])
+            generate.side_effect = [model_output([first, second]), model_output([first, first])]
+            payload = {"context": "Idea 1: Stores. Idea 2: Transfers.", "count": 2, "idea_sequence": [1, 2]}
+            accepted = self.client.post("/generate-questions", json=payload, headers=self.headers)
+            rejected = self.client.post("/generate-questions", json=payload, headers=self.headers)
+        self.assertEqual(accepted.json, [first, second])
+        self.assertEqual(rejected.status_code, 502)
+
+    def test_generated_notes_fall_back_to_source_excerpts_when_the_model_adds_facts(self):
+        source = "Photosynthesis uses chlorophyll to make glucose. It requires sunlight and water."
+        with patch("app.get_neon_db") as db, patch("app.generate_content") as generate:
+            conn = db.return_value.__enter__.return_value
+            conn.execute.return_value.fetchone.return_value = {"id": 42}
+            generate.return_value = SimpleNamespace(choices=[SimpleNamespace(
+                message=SimpleNamespace(content=json.dumps([
+                    {"title": "Photosynthesis", "content": ["The light reactions release oxygen."]},
+                ]))
+            )])
+            response = self.client.post("/generate-notes", json={"query": source}, headers=self.headers)
+        self.assertEqual(response.status_code, 201)
+        notes = conn.execute.call_args.args[1][3].obj
+        self.assertEqual(len(notes), 1)
+        self.assertEqual(" ".join(notes[0]["content"]), source)
 
     def test_recall_feedback_grades_the_saved_note_and_saves_one_attempt(self):
         note = {"title": "Energy", "content": ["Energy is conserved.", "Energy can be transferred."]}

@@ -56,7 +56,11 @@ export function Settings() {
         </section>
         <section className="settings-section">
           <h3>Account</h3>
-          <p>{user ? `${user.name} · ${user.email}` : "You’re using the guest workspace."}</p>
+          <p>
+            {user
+              ? `${user.name} · ${user.email}`
+              : "Sign in or create an account to view your profile."}
+          </p>
           <p>
             {user
               ? "Your documents and revision history are saved to your account."

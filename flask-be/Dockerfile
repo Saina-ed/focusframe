@@ -11,7 +11,7 @@ COPY requirements.txt ./
 RUN python -m pip install --no-cache-dir -r requirements.txt \
     && useradd --system --uid 10001 --no-create-home app
 
-COPY app.py ./
+COPY app.py password_mail.py ./
 COPY migrations/ ./migrations/
 
 USER app

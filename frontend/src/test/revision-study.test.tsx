@@ -54,7 +54,10 @@ describe("Revision study", () => {
         }),
       );
     vi.stubGlobal("fetch", fetch);
-    const { doc, onViewed } = renderRevision(true, { ...sampleDocuments()[0]!, id: "42" });
+    const { doc, onViewed, setConfidence } = renderRevision(true, {
+      ...sampleDocuments()[0]!,
+      id: "42",
+    });
     const answer = "Light is converted to chemical energy.";
     const check = screen.getByRole("button", { name: "Check my answer" });
     fireEvent.change(screen.getByRole("textbox", { name: "Your answer" }), {
@@ -69,6 +72,9 @@ describe("Revision study", () => {
     expect(screen.getByRole("heading", { name: "What you missed" })).toBeInTheDocument();
     expect(screen.getByText("Glucose stores the energy.")).toBeInTheDocument();
     expect(onViewed).toHaveBeenCalledExactlyOnceWith(0);
+    expect(setConfidence).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /Partly Comes back soon/ }));
+    expect(setConfidence).toHaveBeenCalledExactlyOnceWith(doc.notes[0]!.id, "partly");
     expect(fetch).toHaveBeenCalledTimes(2);
     const [path, request] = fetch.mock.calls[0]!;
     expect(path).toBe("/api/notes/42/recall-feedback");
@@ -80,17 +86,19 @@ describe("Revision study", () => {
     expect(fetch.mock.calls[1]![1]?.body).toBe(request?.body);
   });
 
-  it("opens the weakest saved idea first, then advances to the next weakest", () => {
+  it("uses scores for unrated ideas and honors a student's saved rating", () => {
     const doc = sampleDocuments()[1]!;
     const score = (value: number) => ({ score: value, createdAt: "2026-01-01T00:00:00Z" });
     renderRevision(false, {
       ...doc,
       recall: { "note-0": score(100), "note-1": score(40), "note-2": score(0) },
+      confidence: { "note-2": "know" },
     });
 
-    expect(screen.getByRole("heading", { name: doc.notes[2]!.title })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Skip for now" }));
     expect(screen.getByRole("heading", { name: doc.notes[1]!.title })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /The nucleus Got it/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Skip for now" }));
+    expect(screen.getByRole("heading", { name: doc.notes[3]!.title })).toBeInTheDocument();
   });
 
   it("requests the chosen count and difficulty for account multiple choice", async () => {
@@ -98,6 +106,7 @@ describe("Revision study", () => {
       Response.json(
         Array.from({ length: 5 }, (_, i) => ({
           question: `Practice question ${i + 1}?`,
+          idea: i + 1,
           options: ["A", "B", "C", "D"],
           correct_answer: "A",
         })),
@@ -118,9 +127,27 @@ describe("Revision study", () => {
       expect(fetch).toHaveBeenCalledWith(
         "/api/generate-questions",
         expect.objectContaining({
-          body: expect.stringContaining('"count":5,"difficulty":"Harder"'),
+          body: expect.stringContaining('"idea_sequence":[1,2,3,4,5]'),
         }),
       ),
     );
+  });
+
+  it("uses different notes for local practice and shows the missing point", async () => {
+    renderRevision(false, sampleDocuments()[1]!);
+    fireEvent.click(screen.getByRole("button", { name: /Practice questions/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Generate questions" }));
+    fireEvent.click(screen.getByRole("button", { name: "3" }));
+    fireEvent.click(screen.getByRole("button", { name: "Harder" }));
+    fireEvent.click(screen.getByRole("button", { name: "Generate 3 questions" }));
+    await screen.findByRole("heading", { name: /Animal cells have a _____, _____/ });
+    fireEvent.change(screen.getByRole("textbox", { name: "Your answer" }), {
+      target: { value: "nucleus" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Check my answer" }));
+    expect(screen.getByRole("heading", { name: "50% recalled" })).toBeInTheDocument();
+    expect(screen.getByText("cytoplasm", { exact: true })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Next question" }));
+    expect(screen.getByRole("heading", { name: /Plant cells also have/ })).toBeInTheDocument();
   });
 });

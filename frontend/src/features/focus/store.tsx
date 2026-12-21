@@ -56,6 +56,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     const profile = await focusApi.profile();
     if (current !== version.current) return;
     setUser(profile);
+    if (!profile) return;
     const [docs, history] = await Promise.all([focusApi.documents(), focusApi.sessions()]);
     if (current === version.current) {
       setDocuments(docs);

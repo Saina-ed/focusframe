@@ -58,6 +58,7 @@ function CanvasStudy({ doc, initialMode }: { doc: Document; initialMode?: string
     useFocus();
   const [mode, setMode] = useState(initialMode === "revision" ? "revision" : "notes");
   const [focus, setFocus] = useState<string | null>(null);
+  const [mouseNote, setMouseNote] = useState<string | null>(null);
   const [gazeTargetId, setGazeTargetId] = useState<string | null>(null);
   const [collapseSeconds, setCollapseSeconds] = useState(0);
   const [dwell, setDwell] = useState<string | null>(null);
@@ -173,7 +174,7 @@ function CanvasStudy({ doc, initialMode }: { doc: Document; initialMode?: string
     // eslint-disable-next-line react-hooks/exhaustive-deps -- current is the initial scroll position
   }, [swipe, doc.notes.length, viewed, mode]);
   const gaze = useEyeTracking((id) => {
-    if (mode !== "notes" || swipe || !tracking) return;
+    if (mode !== "notes" || swipe || !tracking || mouseNote !== null) return;
     if (id === gazeTarget.current) return;
     gazeTarget.current = id;
     setGazeTargetId(id);
@@ -186,8 +187,9 @@ function CanvasStudy({ doc, initialMode }: { doc: Document; initialMode?: string
   useEffect(() => {
     gazeTarget.current = null;
     setGazeTargetId(null);
+    setMouseNote(null);
     leave();
-  }, [mode, swipe, tracking, gazeStatus, leave]);
+  }, [mode, swipe, tracking, gazeStatus, doc.layout, leave]);
   const gazeControlsCards =
     mode === "notes" &&
     !swipe &&
@@ -301,6 +303,7 @@ function CanvasStudy({ doc, initialMode }: { doc: Document; initialMode?: string
   }
   function setLayout(layout: Layout) {
     void editDocument(doc, { layout }).catch(() => {});
+    setMouseNote(null);
     leave();
   }
   const activeNote = doc.notes[current];
@@ -325,7 +328,9 @@ function CanvasStudy({ doc, initialMode }: { doc: Document; initialMode?: string
 
   function renderNote(note: Note, index: number, isSwipe = false) {
     const isQA = doc.layout === "Question & answer";
-    const open = isSwipe || (gazeControlsCards ? focus === note.id : Boolean(expanded[note.id]));
+    const open =
+      isSwipe ||
+      (gazeControlsCards ? (mouseNote ?? focus) === note.id : Boolean(expanded[note.id]));
     const visible = !isQA || revealed[note.id];
     const showCountdown = lookingAwayFromOpenNote && focus === note.id && collapseSeconds > 0;
     return (
@@ -336,7 +341,7 @@ function CanvasStudy({ doc, initialMode }: { doc: Document; initialMode?: string
         data-gaze-reading="note"
         data-gaze-note={note.id}
         aria-expanded={isSwipe ? undefined : open}
-        className={`note-card ${note.color} ${open ? "" : "collapsed"} ${focus === note.id ? "focused" : ""} ${gaze.cue === "highlight" && note.id === interruptedNote.id ? "gaze-highlight" : ""}`}
+        className={`note-card ${note.color} ${open ? "" : "collapsed"} ${(mouseNote ?? focus) === note.id ? "focused" : ""} ${gaze.cue === "highlight" && note.id === interruptedNote.id ? "gaze-highlight" : ""}`}
         onMouseEnter={isSwipe || gaze.status === "tracking" ? undefined : () => enter(index)}
         onMouseLeave={isSwipe || gaze.status === "tracking" ? undefined : leave}
         onFocus={isSwipe || gaze.status === "tracking" ? undefined : () => enter(index)}
@@ -346,15 +351,19 @@ function CanvasStudy({ doc, initialMode }: { doc: Document; initialMode?: string
             ? undefined
             : () => {
                 if (gazeControlsCards) {
-                  if (gazeTarget.current !== note.id) return;
                   leave();
-                  if (!open) {
-                    setFocus(note.id);
-                    viewed(index);
+                  setMouseNote(open ? null : note.id);
+                  if (mouseNote !== null) {
+                    gazeTarget.current = null;
+                    setGazeTargetId(null);
                   }
+                  if (!open) viewed(index);
                   return;
                 }
                 setExpanded((state) => ({ ...state, [note.id]: !state[note.id] }));
+                if (isQA && gazeStatus === "tracking" && !open) {
+                  setRevealed((state) => ({ ...state, [note.id]: true }));
+                }
                 if (dwell || focus !== note.id) {
                   leave();
                   setFocus(note.id);

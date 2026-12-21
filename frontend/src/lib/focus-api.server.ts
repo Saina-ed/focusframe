@@ -1,7 +1,7 @@
 const cookieName = "focus_session";
 const routes: Record<string, RegExp> = {
   GET: /^(health|profile|notes(?:\/\d+)?|sessions)$/,
-  POST: /^(signin|signup|signout|generate-notes|generate-questions|notes\/\d+\/(?:sessions|recall-feedback)|sessions\/\d+\/end)$/,
+  POST: /^(signin|signup|signout|forgot-password|reset-password|generate-notes|generate-questions|notes\/\d+\/(?:sessions|recall-feedback)|sessions\/\d+\/end)$/,
   PATCH: /^notes\/\d+(?:\/progress)?$/,
   DELETE: /^notes\/\d+$/,
 };
@@ -31,13 +31,19 @@ export async function handleFocusApi(request: Request, url: URL) {
   if (route === "signout") return json({ ok: true }, 200, clearCookie);
 
   const authenticating = route === "signin" || route === "signup";
+  const recovering = route === "forgot-password" || route === "reset-password";
   const cookie = request.headers
     .get("Cookie")
     ?.split(";")
     .map((part) => part.trim())
     .find((part) => part.startsWith(`${cookieName}=`))
     ?.slice(cookieName.length + 1);
-  if (!authenticating && route !== "health" && !cookie) {
+  const guestProfile = {
+    user: null,
+    message: "Sign in or create an account to view your profile.",
+  };
+  if (route === "profile" && !cookie) return json(guestProfile, 200);
+  if (!authenticating && !recovering && route !== "health" && !cookie) {
     return json({ error: "Sign in to access your workspace." }, 401);
   }
 
@@ -50,7 +56,7 @@ export async function handleFocusApi(request: Request, url: URL) {
       const value = request.headers.get(name);
       if (value) headers.set(name, value);
     }
-    if (cookie && !authenticating)
+    if (cookie && !authenticating && !recovering)
       headers.set("Authorization", `Bearer ${decodeURIComponent(cookie)}`);
 
     const upstream = await fetch(new URL(`/${route}${url.search}`, origin), {
@@ -68,7 +74,13 @@ export async function handleFocusApi(request: Request, url: URL) {
         "Set-Cookie": sessionCookie(url, token, 86400),
       });
     }
-    if (upstream.status === 401 && !authenticating) {
+    if (route === "profile" && upstream.status === 401) {
+      return json(guestProfile, 200, clearCookie);
+    }
+    if (route === "reset-password" && upstream.ok) {
+      return json({ ok: true }, upstream.status, clearCookie);
+    }
+    if (upstream.status === 401 && !authenticating && !recovering) {
       return json(
         { error: "Your session has expired. Sign in again to continue." },
         401,

@@ -151,13 +151,16 @@ export function sampleDocuments(): Document[] {
         ? biologyNotes
         : (raw as string[]).map((text, j) => ({
             id: `note-${j}`,
-            title: ["Key concept", "Building understanding", "Putting it together", "In practice"][
-              j
-            ],
+            title: [
+              [],
+              ["Animal cell structures", "Plant cell structures", "The nucleus", "Mitochondria"],
+              ["Energy stores", "Conservation of energy", "Energy transfer pathways", "Efficiency"],
+              ["Quadratic equations", "Factorisation", "Factoring an example", "Solving for x"],
+            ][i]?.[j],
             text,
             topic: title,
             color: ["green", "blue", "peach", "lavender"][j],
-            question: `Explain: ${["the key concept", "the next idea", "how it works", "the practical example"][j]}`,
+            question: `What do you remember about “${text.split(/\s+/).slice(0, 4).join(" ")}”?`,
           }));
     const d = makeDocument(
       title ?? "Lesson",
@@ -175,51 +178,192 @@ export function sampleDocuments(): Document[] {
     return d;
   });
 }
-export function generateNotes(text: string, density: string): Note[] {
-  if (/photosynth|chlorophyll|chloroplast/i.test(text)) return biologyNotes.map((n) => ({ ...n }));
-  const sentences = text
-    .split(/(?:\n+|(?<=[.!?])\s+)/)
-    .map((s) => s.trim())
+export function sourceSentences(text: string) {
+  return text
+    .split(/\n+|(?<=[.!?])\s+/)
+    .map((line) => line.trim())
     .filter(Boolean);
-  return sentences.slice(0, 10).map((sentence, i) => {
+}
+
+export function generateNotes(text: string, density: string): Note[] {
+  const source = text.trim();
+  if (!source) return [];
+  const wordLimit = density === "Concise" ? 45 : density === "Detailed" ? 22 : 32;
+  const wordCount = source.split(/\s+/).length;
+  const maxNotes = Math.min(10, Math.ceil(wordCount / wordLimit));
+  const size = Math.ceil(wordCount / maxNotes);
+  const groups: string[] = [];
+  let group = "";
+  let length = 0;
+  for (const sentence of sourceSentences(source)) {
     const words = sentence.split(/\s+/);
+    if (group && length + words.length > size && groups.length < maxNotes - 1) {
+      groups.push(group);
+      group = "";
+      length = 0;
+    }
+    group = group ? `${group}\n${sentence}` : sentence;
+    length += words.length;
+  }
+  if (group) groups.push(group);
+  const colors = ["blue", "green", "lavender", "peach", "yellow"];
+  return groups.map((content, index) => {
+    const title = content
+      .split(/\s+/)
+      .slice(0, 6)
+      .join(" ")
+      .slice(0, 110)
+      .replace(/[.!?:,;]$/, "");
     return {
-      id: `note-${i}`,
-      title: words
-        .slice(0, 5)
-        .join(" ")
-        .replace(/[.!?:]$/, ""),
-      text: words.slice(0, density === "Concise" ? 24 : density === "Detailed" ? 65 : 40).join(" "),
-      topic: `Idea ${Math.floor(i / 3) + 1}`,
-      color: ["blue", "green", "lavender", "peach", "yellow"][Math.floor(i / 2) % 5] ?? "blue",
-      question: `What can you explain about ${words.slice(0, 4).join(" ").toLowerCase()}?`,
+      id: `note-${index}`,
+      title,
+      text: content,
+      topic: "Key idea",
+      color: colors[index % colors.length]!,
+      question: `What do you remember about “${title}”?`,
     };
   });
 }
+
 export function quizAfter(index: number, length: number) {
   return (index + 1) % 4 === 0 && index + 1 < length;
 }
-export function evaluateAnswer(answer: string, model: string) {
-  const keywords = [...new Set(model.toLowerCase().match(/[a-z]{5,}/g) || [])].filter(
-    (w) => !["which", "their", "other", "needed", "using", "takes", "these"].includes(w),
+
+const fillerWords = new Set([
+  "about",
+  "also",
+  "and",
+  "are",
+  "been",
+  "being",
+  "can",
+  "could",
+  "does",
+  "each",
+  "from",
+  "had",
+  "has",
+  "have",
+  "into",
+  "its",
+  "may",
+  "more",
+  "most",
+  "must",
+  "other",
+  "such",
+  "than",
+  "that",
+  "the",
+  "their",
+  "them",
+  "then",
+  "these",
+  "they",
+  "this",
+  "those",
+  "through",
+  "used",
+  "using",
+  "was",
+  "were",
+  "what",
+  "when",
+  "where",
+  "which",
+  "while",
+  "will",
+  "with",
+  "would",
+]);
+const alternateForms: Record<string, string> = {
+  nuclei: "nucleus",
+  mitochondrion: "mitochondria",
+  contained: "contain",
+  contains: "contain",
+  controls: "control",
+  controlling: "control",
+  releases: "release",
+  releasing: "release",
+};
+
+function recallKey(word: string) {
+  const lower = word.toLowerCase().normalize("NFKC");
+  return (
+    alternateForms[lower] ??
+    (lower.length > 3 && lower.endsWith("s") && !/(ss|us|is)$/.test(lower)
+      ? lower.slice(0, -1)
+      : lower)
   );
-  const matches = keywords.filter((w) => answer.toLowerCase().includes(w));
-  return { good: matches.length >= Math.max(1, Math.ceil(keywords.length * 0.35)), matches };
+}
+
+export function recallTerms(text: string) {
+  return [...text.matchAll(/[\p{L}\p{N}]+/gu)]
+    .filter(
+      ([term]) => !fillerWords.has(term.toLowerCase()) && (term.length > 1 || /\p{N}/u.test(term)),
+    )
+    .map(([term]) => ({ term, key: recallKey(term) }));
+}
+
+function recallPoints(text: string) {
+  return sourceSentences(text).flatMap((fact) => {
+    const items = fact.match(
+      /^(.+?\b(?:have|has|include[sd]?|contain[sd]?|such as|consist of)\s+)(.+)$/i,
+    );
+    if (!items) return [{ fact, target: fact, partial: true }];
+    const parts = items[2]!
+      .split(/,\s*|\s+(?:and|or)\s+/i)
+      .map((part) => part.replace(/^(?:and|or)\s+/i, "").trim())
+      .filter(Boolean);
+    if (parts.length < 2 || parts.some((part) => part.split(/\s+/).length > 7)) {
+      return [{ fact, target: fact, partial: true }];
+    }
+    return parts.map((part) => ({
+      fact: `${items[1]}${part.replace(/[.!?]$/, "")}.`,
+      target: part,
+      partial: false,
+    }));
+  });
+}
+
+export function gradeRecall(answer: string, reference: string, expected?: string[]) {
+  const feedback: RecallFeedback = { correct: [], missed: [], misconceptions: [] };
+  const answerKeys = new Set(recallTerms(answer).map(({ key }) => key));
+  const points =
+    expected?.map((term) => ({ fact: term, target: term, partial: false })) ??
+    recallPoints(reference);
+  let earned = 0;
+  for (const { fact, target, partial } of points) {
+    const terms = new Map(recallTerms(target).map(({ term, key }) => [key, term]));
+    const matched = [...terms].filter(([key]) => answerKeys.has(key)).map(([, term]) => term);
+    if (!terms.size) {
+      if (answer.trim().toLowerCase() === target.trim().toLowerCase()) {
+        earned += 1;
+        feedback.correct.push(fact);
+      } else {
+        feedback.missed.push(fact);
+      }
+    } else {
+      if (matched.length === terms.size) {
+        earned += 1;
+        feedback.correct.push(fact);
+      } else {
+        if (partial && matched.length) {
+          earned += matched.length / terms.size;
+          feedback.correct.push(matched.join(", "));
+        }
+        feedback.missed.push(fact);
+      }
+    }
+  }
+  return { feedback, score: points.length ? Math.round((100 * earned) / points.length) : 0 };
+}
+
+export function evaluateAnswer(answer: string, model: string) {
+  const result = gradeRecall(answer, model);
+  return { good: result.score >= 50, matches: result.feedback.correct };
 }
 
 export function estimateRecall(answer: string, note: Note) {
-  const feedback: RecallFeedback = { correct: [], missed: [], misconceptions: [] };
-  const points = note.text
-    .split(/\n+|(?<=[.!?])\s+/)
-    .map((point) => point.trim())
-    .filter(Boolean);
-  for (const point of points) {
-    const covered =
-      answer.toLowerCase().includes(point.toLowerCase()) || evaluateAnswer(answer, point).good;
-    (covered ? feedback.correct : feedback.missed).push(point);
-  }
-  return {
-    feedback,
-    score: points.length ? Math.round((100 * feedback.correct.length) / points.length) : 0,
-  };
+  return gradeRecall(answer, note.text);
 }

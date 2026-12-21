@@ -12,6 +12,32 @@ afterEach(() => {
 });
 
 describe("Focus workspace API", () => {
+  it("returns a successful guest profile without forwarding to Flask", async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const response = await proxy("/api/profile", {});
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ user: null });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("forwards anonymous password recovery requests and clears the session after reset", async () => {
+    vi.stubEnv("FOCUS_BACKEND_URL", "https://flask.example");
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ message: "Check your email." }, { status: 202 }))
+      .mockResolvedValueOnce(Response.json({ ok: true }));
+    vi.stubGlobal("fetch", fetch);
+    const requested = await proxy("/api/forgot-password", { method: "POST" });
+    const reset = await proxy("/api/reset-password", { method: "POST" });
+    expect(requested.status).toBe(202);
+    expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
+      "https://flask.example/forgot-password",
+      "https://flask.example/reset-password",
+    ]);
+    expect(reset.headers.get("Set-Cookie")).toContain("Max-Age=0");
+  });
+
   it("forwards the JSON response format and bearer token to Flask", async () => {
     vi.stubEnv("FOCUS_BACKEND_URL", "https://flask.example");
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({ id: 42 }));

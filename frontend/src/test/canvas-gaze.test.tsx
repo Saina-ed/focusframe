@@ -97,4 +97,17 @@ it("counts down to collapse, cancels on return, and switches open notes on dwell
   act(() => gazeAt(second.id));
   act(() => vi.advanceTimersByTime(1000));
   expect(secondCard).toHaveAttribute("aria-expanded", "false");
+
+  fireEvent.click(firstCard);
+  expect(within(firstCard).getByText(first.text)).toBeVisible();
+  act(() => gazeAt(second.id));
+  act(() => vi.advanceTimersByTime(6_000));
+  expect(firstCard).toHaveAttribute("aria-expanded", "true");
+  expect(secondCard).toHaveAttribute("aria-expanded", "false");
+  for (const layout of ["Step by step", "Question & answer"]) {
+    fireEvent.click(screen.getByRole("button", { name: layout }));
+    const card = screen.getByRole("article", { name: second.title });
+    fireEvent.click(card);
+    expect(within(card).getByText(second.text)).toBeVisible();
+  }
 });

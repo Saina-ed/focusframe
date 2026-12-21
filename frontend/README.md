@@ -41,6 +41,17 @@ apply the migrations, and run `gunicorn --bind "0.0.0.0:${PORT:-3100}" app:app`
 from `flask-be`. Set the three backend environment variables there. Check
 `/api/health` on the Vercel deployment to verify the connection.
 
+### Password reset email
+
+Apply Flask migration `005_password_recovery.sql` before deploying the updated
+backend. Set `PUBLIC_APP_URL` to the public frontend origin, such as
+`https://focus.example.com`. Set `SMTP_HOST` and `SMTP_FROM` on the Flask
+service. For authenticated SMTP, also set `SMTP_USER` and `SMTP_PASSWORD`
+in the service's secrets. Use `SMTP_SECURITY=starttls` for port 587 or
+`SMTP_SECURITY=ssl` for port 465. `SMTP_PORT` overrides those defaults.
+Reset links expire after 30 minutes and a completed reset signs out
+previous sessions.
+
 On the Canvas, choose **Start eye tracking**, allow camera access, and
 click each of the nine calibration targets five times while looking at it.
 EyeTrax uses the webcam on localhost or HTTPS. Its model assets load when

@@ -23,7 +23,12 @@ export type Lesson = {
   layout: Layout;
   density: string;
 };
-export type Question = { question: string; options: string[]; correct_answer: string };
+export type Question = {
+  question: string;
+  options: string[];
+  correct_answer: string;
+  idea?: number;
+};
 export type QuestionDifficulty = "Easier" | "Mixed" | "Harder";
 
 type ApiDocument = {
@@ -124,9 +129,13 @@ export const focusApi = {
       json: { email, password, name },
     }),
   async profile() {
-    const { user } = await request<{ user: Account }>("profile");
-    return { ...user, name: user.name || user.email.split("@")[0] || "Student" };
+    const { user } = await request<{ user: Account | null }>("profile");
+    return user && { ...user, name: user.name || user.email.split("@")[0] || "Student" };
   },
+  forgotPassword: (email: string) =>
+    request<{ message: string }>("forgot-password", { method: "POST", json: { email } }),
+  resetPassword: (token: string, password: string) =>
+    request<{ ok: boolean }>("reset-password", { method: "POST", json: { token, password } }),
   signOut: () => request("signout", { method: "POST" }),
   async documents() {
     return (await request<ApiDocument[]>("notes?detail=1")).map(documentFromApi);
@@ -165,9 +174,14 @@ export const focusApi = {
     });
     return sessionFromApi(row);
   },
-  questions: (context: string, count: number, difficulty: QuestionDifficulty) =>
+  questions: (
+    context: string,
+    count: number,
+    difficulty: QuestionDifficulty,
+    ideaSequence?: number[],
+  ) =>
     request<Question[]>("generate-questions", {
       method: "POST",
-      json: { context, count, difficulty },
+      json: { context, count, difficulty, idea_sequence: ideaSequence },
     }),
 };
