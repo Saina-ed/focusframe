@@ -3,8 +3,7 @@ import unittest
 from hashlib import sha256
 from unittest.mock import patch
 
-from app import app
-from password_mail import mail_settings, send_reset_email
+from app import app, mail_settings, send_reset_email
 
 
 class PasswordResetTest(unittest.TestCase):
@@ -36,7 +35,7 @@ class PasswordResetTest(unittest.TestCase):
         self.assertEqual(conn.execute.call_args_list[0].args[1][0], sha256(token.encode()).hexdigest())
 
     def test_smtp_negotiates_tls_before_login_and_sends_a_frontend_link(self):
-        with patch("password_mail.smtplib.SMTP") as connect:
+        with patch("app.smtplib.SMTP") as connect:
             send_reset_email(mail_settings(), "student@example.com", "test-token")
         smtp = connect.return_value.__enter__.return_value
         self.assertEqual([call[0] for call in smtp.method_calls], ["starttls", "login", "send_message"])
