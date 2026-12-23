@@ -22,7 +22,7 @@ load_dotenv(Path(__file__).with_name(".env"))
 app = Flask(__name__)
 
 JWT_ALGORITHM = "HS256"
-JWT_EXPIRATION_HOURS = 24
+JWT_EXPIRATION_HOURS = 25
 app.config["MAX_CONTENT_LENGTH"] = 512 * 1024
 
 
